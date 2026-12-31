@@ -1,0 +1,58 @@
+name: Build play bundles
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the Lumen Arcade source archive
+        run: |
+          curl -fsSL --retry 3 --retry-delay 5 "https://codeload.github.com/ThePrabhanshu-dev/lumen-arcade/tar.gz/refs/heads/main" -o /tmp/lumen-source.tar.gz
+          mkdir -p source
+          tar -xzf /tmp/lumen-source.tar.gz -C source --strip-components=1
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.31.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies from the frozen lockfile
+        working-directory: source
+        run: pnpm install --frozen-lockfile
+
+      - name: Build every game bundle
+        working-directory: source
+        run: pnpm --filter "./games/*" run build
+
+      - name: Assemble immutable versioned play files
+        run: |
+          set -euo pipefail
+          for slug in $(node -e "const fs=require('fs'); for (const d of fs.readdirSync('source/games')) { if (fs.existsSync('source/games/'+d+'/game.json')) console.log(d); }"); do
+            hash=$(node -p "require('./source/games/$slug/game.json').audit.buildHash")
+            if [ -z "$hash" ] || [ "$hash" = "undefined" ]; then echo "Missing buildHash for $slug"; exit 1; fi
+            dest="$slug/0.1.0/$hash"
+            rm -rf "$slug"
+            mkdir -p "$dest"
+            cp -R "source/games/$slug/dist/." "$dest/"
+          done
+          rm -rf source
+
+      - name: Commit and push play bundles
+        run: |
+          git config user.name "Prabhanshu Dev"
+          git config user.email "93070211+ThePrabhanshu-dev@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "No play bundle changes."; exit 0; fi
+          git commit -m "build: publish game play bundles" -m "Generated with Freebuff"
+          git push origin HEAD:main
