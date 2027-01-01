@@ -31,6 +31,10 @@ jobs:
         working-directory: source
         run: pnpm install --frozen-lockfile
 
+      - name: Build Bharat Games bundles
+        working-directory: source
+        run: pnpm build:desi
+
       - name: Build every game bundle
         working-directory: source
         run: pnpm --filter "./games/*" run build
